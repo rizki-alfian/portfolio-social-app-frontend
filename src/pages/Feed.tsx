@@ -6,6 +6,7 @@ import {
   getCurrentUser,
   getFeed,
   getPostImageUploadUrl,
+  IMAGE_ACCEPT,
   likePost,
   uploadToS3,
   type Post,
@@ -33,6 +34,11 @@ export default function Feed() {
   function handleImageSelect(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      clearImage();
+      setImageError('Images can be at most 5 MB.');
+      return;
+    }
     setImage(file);
     setImagePreview(URL.createObjectURL(file));
     setImageError('');
@@ -53,7 +59,7 @@ export default function Feed() {
     try {
       let imageUrl: string | undefined;
       if (image) {
-        const presigned = await getPostImageUploadUrl(image.type);
+        const presigned = await getPostImageUploadUrl(image);
         if (!presigned) {
           setImageError('Image upload is not configured on this server — posting text only.');
         } else {
@@ -65,6 +71,8 @@ export default function Feed() {
       setContent('');
       clearImage();
       load();
+    } catch {
+      setImageError('Could not publish the post. Please try again.');
     } finally {
       setPosting(false);
     }
@@ -86,6 +94,7 @@ export default function Feed() {
         <textarea
           className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand"
           rows={3}
+          maxLength={5000}
           placeholder="What's on your mind?"
           value={content}
           onChange={(e) => setContent(e.target.value)}
@@ -117,7 +126,7 @@ export default function Feed() {
           <input
             ref={imageInputRef}
             type="file"
-            accept="image/*"
+            accept={IMAGE_ACCEPT}
             className="hidden"
             onChange={handleImageSelect}
           />

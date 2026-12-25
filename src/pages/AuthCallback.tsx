@@ -1,18 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { completeGoogleLogin } from '../lib/api';
+import { finishGoogleLogin } from '../lib/googleLogin';
 
 export default function AuthCallback() {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState<'pending' | 'done' | 'error'>('pending');
+  const started = useRef(false);
 
   useEffect(() => {
-    const token = searchParams.get('token');
-    if (!token) {
+    // The code is single-use, and Strict Mode runs effects twice in development.
+    if (started.current) return;
+    started.current = true;
+
+    const code = searchParams.get('code');
+    if (!code) {
       setStatus('error');
       return;
     }
-    completeGoogleLogin(token)
+    finishGoogleLogin(code)
       .then(() => setStatus('done'))
       .catch(() => setStatus('error'));
   }, [searchParams]);

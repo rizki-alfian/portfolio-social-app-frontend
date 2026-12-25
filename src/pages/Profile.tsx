@@ -10,7 +10,10 @@ import {
   getFollowing,
   getProfile,
   getUserPosts,
+  IMAGE_ACCEPT,
+  isFollowingUser,
   likePost,
+  PAGE_SIZE,
   unfollowUser,
   updateProfile,
   uploadToS3,
@@ -38,6 +41,8 @@ export default function Profile() {
   const [followModal, setFollowModal] = useState<'followers' | 'following' | null>(null);
   const [followList, setFollowList] = useState<FollowEntry[]>([]);
   const [followListLoading, setFollowListLoading] = useState(false);
+  const [followPage, setFollowPage] = useState(1);
+  const [followHasMore, setFollowHasMore] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const isOwnProfile = currentUser?.username === username;
@@ -53,8 +58,7 @@ export default function Profile() {
     setBioDraft(p.bio ?? '');
     setPosts(await getUserPosts(p.id));
     if (currentUser && currentUser.id !== p.id) {
-      const followers = await getFollowers(p.id);
-      setIsFollowing(followers.some((f) => f.id === currentUser.id));
+      setIsFollowing(await isFollowingUser(p.id));
     }
   }
 
@@ -87,10 +91,15 @@ export default function Profile() {
     e.target.value = '';
     if (!file) return;
 
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('Images can be at most 5 MB.');
+      return;
+    }
+
     setAvatarError('');
     setUploadingAvatar(true);
     try {
-      const presigned = await getAvatarUploadUrl(file.type);
+      const presigned = await getAvatarUploadUrl(file);
       if (!presigned) {
         setAvatarError('Image upload is not configured on this server.');
         return;
@@ -122,16 +131,24 @@ export default function Profile() {
     setPosts((prev) => prev.filter((p) => p.id !== id));
   }
 
-  async function openFollowList(type: 'followers' | 'following') {
+  async function loadFollowPage(type: 'followers' | 'following', page: number) {
     if (!profile) return;
-    setFollowModal(type);
     setFollowListLoading(true);
     try {
-      const list = type === 'followers' ? await getFollowers(profile.id) : await getFollowing(profile.id);
-      setFollowList(list);
+      const list = await (type === 'followers' ? getFollowers : getFollowing)(profile.id, page);
+      setFollowList((prev) => (page === 1 ? list : [...prev, ...list]));
+      setFollowPage(page);
+      setFollowHasMore(list.length === PAGE_SIZE);
     } finally {
       setFollowListLoading(false);
     }
+  }
+
+  function openFollowList(type: 'followers' | 'following') {
+    setFollowList([]);
+    setFollowHasMore(false);
+    setFollowModal(type);
+    loadFollowPage(type, 1);
   }
 
   if (!profile) return <p className="text-slate-500">Loading…</p>;
@@ -165,7 +182,7 @@ export default function Profile() {
                 <input
                   ref={avatarInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   className="hidden"
                   onChange={handleAvatarChange}
                 />
@@ -187,6 +204,7 @@ export default function Profile() {
               <textarea
                 className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand"
                 rows={2}
+                maxLength={300}
                 value={bioDraft}
                 onChange={(e) => setBioDraft(e.target.value)}
               />
@@ -272,6 +290,7 @@ export default function Profile() {
           title={followModal === 'followers' ? 'Followers' : 'Following'}
           users={followList}
           loading={followListLoading}
+          onLoadMore={followHasMore ? () => loadFollowPage(followModal, followPage + 1) : undefined}
           onClose={() => setFollowModal(null)}
         />
       )}

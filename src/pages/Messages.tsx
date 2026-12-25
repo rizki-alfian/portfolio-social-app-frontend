@@ -6,6 +6,7 @@ import {
   getCurrentUser,
   getMessages,
   getUserById,
+  PAGE_SIZE,
   sendMessage,
   type Conversation,
   type Message,
@@ -22,6 +23,7 @@ export default function Messages() {
   const [peers, setPeers] = useState<Record<string, Profile>>({});
   const [messages, setMessages] = useState<Message[]>([]);
   const [content, setContent] = useState('');
+  const [hasOlder, setHasOlder] = useState(false);
   const [typingPeer, setTypingPeer] = useState(false);
 
   useEffect(() => {
@@ -30,11 +32,24 @@ export default function Messages() {
 
   useEffect(() => {
     if (!conversationId) return;
-    getMessages(conversationId).then(setMessages);
+    let stale = false;
+    setMessages([]);
+    setHasOlder(false);
+    getMessages(conversationId)
+      .then((list) => {
+        if (stale) return;
+        setMessages(list);
+        setHasOlder(list.length === PAGE_SIZE);
+      })
+      .catch(() => {}); // not a participant, or it no longer exists
 
     const socket = getSocket();
-    socket.emit('join_conversation', { conversationId });
-    socket.on('new_message', (m: Message) => addMessage(m));
+    const join = () => socket.emit('join_conversation', { conversationId });
+    if (socket.connected) join();
+    socket.on('connect', join); // rooms are lost on reconnect
+    socket.on('new_message', (m: Message) => {
+      if (m.conversationId === conversationId) addMessage(m);
+    });
     let typingTimeout: ReturnType<typeof setTimeout>;
     socket.on('typing', () => {
       setTypingPeer(true);
@@ -43,6 +58,8 @@ export default function Messages() {
     });
 
     return () => {
+      stale = true;
+      socket.off('connect', join);
       socket.off('new_message');
       socket.off('typing');
       clearTimeout(typingTimeout);
@@ -63,6 +80,13 @@ export default function Messages() {
       profiles.forEach((p) => (next[p.id] = p));
       return next;
     });
+  }
+
+  async function loadOlder() {
+    if (!conversationId || !messages[0]) return;
+    const older = await getMessages(conversationId, messages[0]._id);
+    setMessages((prev) => [...older, ...prev]);
+    setHasOlder(older.length === PAGE_SIZE);
   }
 
   function addMessage(m: Message) {
@@ -129,6 +153,11 @@ export default function Messages() {
           ) : (
             <div className="flex h-[28rem] flex-col">
               <div className="flex-1 space-y-2 overflow-y-auto p-4">
+                {hasOlder && (
+                  <button onClick={loadOlder} className="w-full text-center text-xs text-brand hover:underline">
+                    Load older messages
+                  </button>
+                )}
                 {messages.map((m) => (
                   <div key={m._id} className={m.senderId === currentUser?.id ? 'flex justify-end' : 'flex justify-start'}>
                     <div>
@@ -152,6 +181,7 @@ export default function Messages() {
                 <input
                   className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand"
                   placeholder="Message"
+                  maxLength={2000}
                   value={content}
                   onChange={(e) => {
                     setContent(e.target.value);

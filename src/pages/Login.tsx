@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Mail, KeyRound, User } from 'lucide-react';
-import { login, register, GOOGLE_LOGIN_URL } from '../lib/api';
+import { login, register } from '../lib/api';
+import { startGoogleLogin } from '../lib/googleLogin';
 import logo from '../assets/sapa-icon.svg';
 
 export default function Login() {
@@ -49,6 +50,8 @@ export default function Login() {
                   placeholder="yourname"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  minLength={3}
+                  maxLength={50}
                   required
                 />
               </div>
@@ -110,13 +113,14 @@ export default function Login() {
           <div className="h-px flex-1 bg-slate-200" />
         </div>
 
-        <a
-          href={GOOGLE_LOGIN_URL}
+        <button
+          type="button"
+          onClick={() => startGoogleLogin().catch(() => setError('Could not start Google login'))}
           className="flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
         >
           <GoogleIcon />
           Continue with Google
-        </a>
+        </button>
 
         <button
           onClick={() => setMode(mode === 'login' ? 'register' : 'login')}

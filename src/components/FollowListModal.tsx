@@ -6,10 +6,11 @@ type Props = {
   title: string;
   users: FollowEntry[];
   loading: boolean;
+  onLoadMore?: () => void;
   onClose: () => void;
 };
 
-export default function FollowListModal({ title, users, loading, onClose }: Props) {
+export default function FollowListModal({ title, users, loading, onLoadMore, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/30 px-4" onClick={onClose}>
       <div
@@ -23,7 +24,7 @@ export default function FollowListModal({ title, users, loading, onClose }: Prop
           </button>
         </div>
         <div className="max-h-[calc(70vh-49px)] overflow-y-auto">
-          {loading ? (
+          {loading && users.length === 0 ? (
             <p className="p-4 text-sm text-slate-500">Loading…</p>
           ) : users.length === 0 ? (
             <p className="p-4 text-sm text-slate-500">Nobody here yet.</p>
@@ -45,6 +46,15 @@ export default function FollowListModal({ title, users, loading, onClose }: Prop
                 <span className="text-sm font-semibold text-slate-900">{u.username}</span>
               </Link>
             ))
+          )}
+          {onLoadMore && (
+            <button
+              onClick={onLoadMore}
+              disabled={loading}
+              className="w-full px-4 py-2.5 text-sm font-semibold text-brand hover:underline disabled:opacity-50"
+            >
+              {loading ? 'Loading…' : 'Load more'}
+            </button>
           )}
         </div>
       </div>

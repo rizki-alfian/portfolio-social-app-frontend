@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4001';
 
 export const api = axios.create({ baseURL: API_URL });
 
@@ -9,6 +9,20 @@ api.interceptors.request.use((config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+// Expired or revoked session: log out instead of leaving a broken page.
+api.interceptors.response.use(undefined, (error) => {
+  const sentToken = String(error?.config?.headers?.Authorization ?? '').replace('Bearer ', '');
+  if (error?.response?.status === 401 && sentToken && sentToken === localStorage.getItem('token')) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.assign('/login');
+  }
+  return Promise.reject(error);
+});
+
+export const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
+export const PAGE_SIZE = 50;
 
 export type Post = {
   id: string;
@@ -78,13 +92,9 @@ export async function register(username: string, email: string, password: string
   return data.user;
 }
 
-export const GOOGLE_LOGIN_URL = `${API_URL}/api/auth/google`;
-
-/** Called from /auth/callback after the Google redirect hands back a bare token. */
-export async function completeGoogleLogin(token: string): Promise<CurrentUser> {
-  localStorage.setItem('token', token);
-  const { data } = await api.get('/api/auth/me');
-  localStorage.setItem('user', JSON.stringify(data.user));
+export async function exchangeLoginCode(code: string, verifier: string): Promise<CurrentUser> {
+  const { data } = await api.post('/api/auth/exchange', { code, verifier });
+  persistSession(data);
   return data.user;
 }
 
@@ -100,9 +110,9 @@ export async function createPost(content: string, imageUrl?: string): Promise<Po
 
 export type PresignedUpload = { uploadUrl: string; publicUrl: string; key: string };
 
-async function requestUploadUrl(path: string, contentType: string): Promise<PresignedUpload | null> {
+async function requestUploadUrl(path: string, file: File): Promise<PresignedUpload | null> {
   try {
-    const { data } = await api.post(path, { contentType });
+    const { data } = await api.post(path, { contentType: file.type, size: file.size });
     return data;
   } catch (err) {
     if (axios.isAxiosError(err) && err.response?.status === 503) return null;
@@ -110,12 +120,12 @@ async function requestUploadUrl(path: string, contentType: string): Promise<Pres
   }
 }
 
-export function getAvatarUploadUrl(contentType: string) {
-  return requestUploadUrl('/api/users/me/avatar', contentType);
+export function getAvatarUploadUrl(file: File) {
+  return requestUploadUrl('/api/users/me/avatar', file);
 }
 
-export function getPostImageUploadUrl(contentType: string) {
-  return requestUploadUrl('/api/posts/upload-url', contentType);
+export function getPostImageUploadUrl(file: File) {
+  return requestUploadUrl('/api/posts/upload-url', file);
 }
 
 /** Uploads directly to S3 using a presigned URL — bypasses the `api` instance (no auth header, no baseURL). */
@@ -156,13 +166,18 @@ export async function searchUsers(q: string): Promise<UserSearchResult[]> {
 
 export type FollowEntry = { id: string; username: string; avatarUrl: string | null };
 
-export async function getFollowers(id: string): Promise<FollowEntry[]> {
-  const { data } = await api.get(`/api/users/${id}/followers`);
+export async function isFollowingUser(id: string): Promise<boolean> {
+  const { data } = await api.get(`/api/users/${id}/follow`);
+  return data.following;
+}
+
+export async function getFollowers(id: string, page = 1): Promise<FollowEntry[]> {
+  const { data } = await api.get(`/api/users/${id}/followers`, { params: { page, pageSize: PAGE_SIZE } });
   return data;
 }
 
-export async function getFollowing(id: string): Promise<FollowEntry[]> {
-  const { data } = await api.get(`/api/users/${id}/following`);
+export async function getFollowing(id: string, page = 1): Promise<FollowEntry[]> {
+  const { data } = await api.get(`/api/users/${id}/following`, { params: { page, pageSize: PAGE_SIZE } });
   return data;
 }
 
@@ -189,8 +204,10 @@ export async function createConversation(participantId: string): Promise<Convers
   return data;
 }
 
-export async function getMessages(conversationId: string): Promise<Message[]> {
-  const { data } = await api.get(`/api/conversations/${conversationId}/messages`);
+export async function getMessages(conversationId: string, before?: string): Promise<Message[]> {
+  const { data } = await api.get(`/api/conversations/${conversationId}/messages`, {
+    params: { before, limit: PAGE_SIZE },
+  });
   return data;
 }
 
